@@ -77,9 +77,20 @@ analysis document, C++ harness or Bloks memory file was read.
   layout and zoom, testing, runbook and roadmap. No product code was edited.
   The docs contain no original source text, identifiers or line references.
 
-- 2026-10-20: Spec author acted as oracle runner for the image-filter vectors. A\n  dirty-side harness outside this repository ran the original resize behavior\n  on a synthetic 17x11 RGB image. Only source bytes, parameters and SHA-256\n  hashes were exported to `tests/vectors/images.json`. The harness is not in\n  this repository. No product code was edited.\n\n- 2026-11-07: Maintainer replaced the abandoned 7z reader dependency. Read the
+- 2026-10-20: Spec author acted as oracle runner for the image-filter vectors. A
+  dirty-side harness outside this repository ran the original resize behavior
+  on a synthetic 17x11 RGB image. Only source bytes, parameters and SHA-256
+  hashes were exported to `tests/vectors/images.json`. The harness is not in
+  this repository. No product code was edited.
+
+- 2026-11-07: Maintainer replaced the abandoned 7z reader dependency. Read the
   public sources and changelog of `sevenz-rust2` 0.20.2 with `lzma-rust2` 0.16.5
   to port the reader. No product source outside this repository was read.
+
+- 2026-11-07: Maintainer wired the Windows code-signing pass into
+  the `Release` workflow and documented every signing secret for both
+  platforms. Read only the public `signtool` and `notarytool` command
+  documentation. No product code outside this repository was read.
 
 ## AI caveat
 

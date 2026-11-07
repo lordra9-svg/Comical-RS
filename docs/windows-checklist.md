@@ -76,7 +76,9 @@ The release build cannot print, so a fatal startup error must reach the user:
       beyond the installer itself, and installs to `Program Files\Comical`.
 - [ ] Uninstalling removes the program, the shortcut and the registry entries
       for the file associations, and leaves `%APPDATA%\comical` alone.
-- [ ] No SmartScreen blocking beyond the expected unsigned-publisher warning.
+- [ ] SmartScreen behaves as the certificate says it should. A release signed
+      with the configured certificate shows Comical's publisher name; an
+      unsigned one shows the expected unknown-publisher warning.
 
 ## Record the result
 

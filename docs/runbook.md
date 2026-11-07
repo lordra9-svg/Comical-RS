@@ -280,6 +280,8 @@ Before release, generate a full dependency license report with `cargo-about` or
 - [ ] `cargo test --workspace`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
 - [ ] Windows, macOS and Linux CI green
+- [ ] Signing secrets present (`gh secret list`); the `Release` workflow's
+      `Check signing credentials` job says which platforms will sign
 - [ ] `docs/windows-checklist.md` completed on a real Windows machine
 - [ ] Real-world ZIP, RAR and 7z corpus passes list and exact-byte checks
 - [ ] Encrypted ZIP, RAR and 7z samples pass

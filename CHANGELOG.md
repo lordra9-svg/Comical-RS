@@ -5,6 +5,19 @@ All notable changes to Comical-RS are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+- The `Release` workflow signs the Windows executable and MSI. A job on a
+  Windows runner downloads the two files the build job attached, signs both
+  with `signtool` and an RFC 3161 timestamp, verifies them with
+  `signtool verify /pa`, and uploads them over the unsigned ones. signtool is
+  the only signer whose MSI signature Windows accepts without argument, which
+  is why this runs on Windows while the build stays on Linux for mingw and
+  wixl. With `WINDOWS_CERT_PFX` and `WINDOWS_CERT_PASSWORD` absent the job is
+  skipped and the binaries stay unsigned; with them present but unusable the
+  job fails and `SHA256SUMS.txt` is not rebuilt, so a broken signature cannot
+  reach a published manifest. `docs/release-checklist.md` now lists every
+  signing secret for both platforms.
+
 ## [0.2.7] — 2026-11-07
 
 ### Changed

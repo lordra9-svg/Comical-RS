@@ -32,17 +32,78 @@ this checklist covers everything that cannot be automated.
 
 ## Binary signing
 
-- [ ] **Windows**: Sign `.exe` and `.msi` with a code signing certificate
-  - Obtain certificate from a trusted CA (DigiCert, Sectigo, etc.)
-  - Sign with `signtool sign /f cert.pfx /p PASSWORD /tr http://timestamp.digicert.com /td sha256 /fd sha256 comical.exe`
-  - Verify signature: `signtool verify /pa comical.exe`
-- **macOS**: signing and notarization are automated (see below). The manual
-  equivalents, if a build has to be fixed up by hand:
-  - `codesign --force --deep --options runtime --timestamp --sign "Developer ID Application: ..." Comical.app`
-  - `ditto -c -k --keepParent Comical.app Comical.zip`
-  - `xcrun notarytool submit Comical.zip --apple-id ... --team-id ... --password ... --wait`
-  - `xcrun stapler staple Comical.app && xcrun stapler validate Comical.app`
-- [ ] **Linux**: GPG-sign `.deb` package if distributing via apt repository
+Nothing is signed by hand. Both platforms sign in the `Release` workflow when
+their secrets are present, and publish unsigned binaries that say so when they
+are not — that is a normal state before the certificates exist, not a failure.
+
+| Secret | Contents |
+|---|---|
+| `MACOS_CERT_P12` | base64 of the Developer ID Application `.p12` |
+| `MACOS_CERT_PASSWORD` | password of that `.p12` |
+| `APPLE_ID` | Apple ID that owns the team |
+| `APPLE_TEAM_ID` | ten-character team identifier |
+| `APPLE_APP_PASSWORD` | app-specific password for that Apple ID |
+| `WINDOWS_CERT_PFX` | base64 of the Authenticode `.pfx`, private key included |
+| `WINDOWS_CERT_PASSWORD` | password of that `.pfx` |
+| `WINDOWS_TIMESTAMP_URL` | optional RFC 3161 server; defaults to DigiCert's |
+
+`gh secret list` shows which of them exist, and the `Check signing credentials`
+job prints whether each platform will sign in that run.
+
+### Windows
+
+The `Sign Windows exe and MSI` job downloads the two files the build job
+attached, signs both with `signtool sign /fd sha256 /tr ... /td sha256`,
+verifies them with `signtool verify /pa`, and uploads them over the unsigned
+ones. It runs on a Windows runner because signtool is the only tool that
+produces an MSI signature Windows accepts without argument; the build itself
+stays on Linux with mingw-w64 and wixl.
+
+To create the secret:
+
+1. Buy an OV or EV code signing certificate and export it as a password
+   protected `.pfx` that includes the private key.
+2. Base64 it without line breaks: `base64 -w0 cert.pfx > cert.pfx.b64`, or in
+   PowerShell
+   `[Convert]::ToBase64String([IO.File]::ReadAllBytes('cert.pfx')) > cert.pfx.b64`.
+3. `gh secret set WINDOWS_CERT_PFX < cert.pfx.b64`, then
+   `gh secret set WINDOWS_CERT_PASSWORD`.
+
+EV certificates that live on a hardware token cannot be exported, so they need
+a cloud signing service (for example Azure Trusted Signing) instead of a
+`.pfx`; this workflow does not use one yet.
+
+Never commit the `.pfx` or its password. A certificate that is present but
+unusable fails the signing job, and the checksum manifest is only rebuilt after
+it succeeds.
+
+### macOS
+
+The workflow imports the `.p12` into a throwaway keychain and exports the
+identity as `APPLE_SIGNING_IDENTITY`; `xtask release` then codesigns the bundle
+with the hardened runtime and a secure timestamp, submits the zip to
+`notarytool --wait`, staples the ticket into the bundle, and writes the
+published zip from the stapled copy. An identity without the three notary
+values fails the job instead of publishing an app Gatekeeper will reject, and
+`xtask verify` reports whether the zipped bundle carries a signature.
+
+To get the pieces: enrol in the Apple Developer Program, create a *Developer ID
+Application* certificate, export it with its private key as a `.p12`, and
+create an app-specific password at appleid.apple.com. The team identifier is
+the ten-character value on the account page.
+
+### If a build has to be fixed up by hand
+
+- `codesign --force --deep --options runtime --timestamp --sign "Developer ID Application: ..." Comical.app`
+- `ditto -c -k --keepParent Comical.app Comical.zip`
+- `xcrun notarytool submit Comical.zip --apple-id ... --team-id ... --password ... --wait`
+- `xcrun stapler staple Comical.app && xcrun stapler validate Comical.app`
+- `signtool sign /f cert.pfx /p PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 comical.exe`
+- `signtool verify /pa comical.exe`
+
+### Linux
+
+- [ ] GPG-sign `.deb` package if distributing via apt repository
   - `dpkg-sig --sign builder comical_*.deb`
 
 ## Platform artifacts
@@ -60,30 +121,10 @@ attaches its output to the existing release:
   document types come from
   `crates/comical-app/assets/macos-document-types.plist`.
 
-Both jobs run `xtask verify` on what they built before uploading, and a final
-job rewrites `SHA256SUMS.txt` from the assets that are actually on the release.
-
-### macOS signing and notarization
-
-`xtask release` signs and notarizes the `.app` when the environment carries an
-identity and notary credentials, and builds an unsigned app (saying so) when it
-does not. The `Release` workflow imports the certificate and exports the rest
-from repository secrets:
-
-| Secret | Contents |
-|---|---|
-| `MACOS_CERT_P12` | base64 of the Developer ID Application `.p12` |
-| `MACOS_CERT_PASSWORD` | password of that `.p12` |
-| `APPLE_ID` | Apple ID that owns the team |
-| `APPLE_TEAM_ID` | ten-character team identifier |
-| `APPLE_APP_PASSWORD` | app-specific password for that Apple ID |
-
-Signing uses the hardened runtime with a secure timestamp, the zip is submitted
-to `notarytool --wait`, and the ticket is stapled into the bundle before the
-published zip is written. An identity without the three notary values fails the
-job instead of publishing an app Gatekeeper will reject; `xtask verify` reports
-whether the zipped bundle carries a signature. Windows binaries remain
-unsigned, since that needs a purchased certificate.
+Both jobs run `xtask verify` on what they built before uploading. When a
+Windows certificate is configured, a third job then signs the exe and the MSI
+in place, and a final job rewrites `SHA256SUMS.txt` from the assets that are
+actually on the release — signed ones when signing happened.
 
 ## File association verification
 
@@ -137,5 +178,7 @@ These items are documented as known gaps and must be resolved before v1.0:
 3. **Clean-room reviewer**: No independent reviewer has been named or engaged.
 4. **Legal review**: Not started. Required before public distribution.
 5. **Binary signing certificates**: Not obtained. Unsigned binaries trigger
-   OS security warnings on Windows and macOS.
+   OS security warnings on Windows and macOS, and a purchase is the only way
+   to stop that; the pipeline signs and notarizes as soon as the secrets in
+   "Binary signing" exist.
 6. **App icons**: Placeholder only. Need designed icons for all platforms.

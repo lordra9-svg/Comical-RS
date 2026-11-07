@@ -12,6 +12,13 @@ name: Release
 # secrets, `xtask release` also signs, notarizes and staples that app; without
 # them it builds an unsigned one and says so.
 #
+# Windows signing is a second pass on a Windows runner, because signtool is the
+# only signer whose MSI signature Windows accepts without argument and it runs
+# nowhere else; the build stays on Linux for mingw and wixl. With
+# WINDOWS_CERT_PFX in the repository secrets that job signs and timestamps both
+# files and verifies them; without it the job is skipped and they stay
+# unsigned.
+#
 # The published SHA256SUMS.txt is rewritten at the end from the assets that are
 # actually on the release, so it covers the Linux files uploaded by hand too.
 #
@@ -49,6 +56,37 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
+  # A job-level `if` cannot read `secrets`, so a cheap job turns the presence of
+  # the signing credentials into an output first. It also prints what this run
+  # will sign, which is how a secret that was never added gets noticed.
+  prepare:
+    name: Check signing credentials
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+      MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+    outputs:
+      windows_signing: ${{ steps.presence.outputs.windows_signing }}
+
+    steps:
+      - name: Record which credentials are present
+        id: presence
+        run: |
+          set -euo pipefail
+          if [ -n "$WINDOWS_CERT_PFX" ]; then
+            echo "windows_signing=true" >> "$GITHUB_OUTPUT"
+            echo "windows signing: configured"
+          else
+            echo "windows_signing=false" >> "$GITHUB_OUTPUT"
+            echo "windows signing: SKIP, WINDOWS_CERT_PFX is not set, the exe and MSI stay unsigned"
+          fi
+          if [ -n "$MACOS_CERT_P12" ]; then
+            echo "macos signing: configured"
+          else
+            echo "macos signing: SKIP, MACOS_CERT_P12 is not set, the app stays unsigned"
+          fi
+
   windows:
     name: Windows exe and MSI
     runs-on: ubuntu-latest
@@ -93,6 +131,94 @@ jobs:
             "$dist/comical-windows-x86_64.exe" \
             "$dist/comical-$VERSION-x86_64.msi" \
             --clobber
+
+  # The assets built above are signed here, in place, and uploaded again over
+  # the unsigned ones. A certificate that is present but unusable fails this
+  # job, and the checksum manifest is only rebuilt after it succeeds.
+  sign-windows:
+    name: Sign Windows exe and MSI
+    needs: [prepare, windows]
+    if: needs.prepare.outputs.windows_signing == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+      WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+      # Any RFC 3161 server will do; DigiCert's is the one the checklist names.
+      WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
+      TAG: ${{ inputs.tag }}
+
+    steps:
+      # The private key never leaves the runner: the .pfx is written to a
+      # temporary file, used, and removed in a `finally`, so a failed step
+      # cannot leave it behind in the workspace.
+      - name: Sign and verify both files
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:WINDOWS_CERT_PASSWORD) {
+            throw 'WINDOWS_CERT_PFX is set, so WINDOWS_CERT_PASSWORD is required'
+          }
+          $version = $env:TAG -replace '^v', ''
+          $dist = Join-Path $env:RUNNER_TEMP 'dist'
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          gh release download $env:TAG --dir $dist --clobber `
+            --pattern 'comical-windows-x86_64.exe' `
+            --pattern "comical-$version-x86_64.msi"
+          if ($LASTEXITCODE -ne 0) { throw 'could not download the unsigned assets' }
+
+          $exe = Join-Path $dist 'comical-windows-x86_64.exe'
+          $msi = Join-Path $dist "comical-$version-x86_64.msi"
+          foreach ($file in @($exe, $msi)) {
+            if (-not (Test-Path $file)) { throw "missing asset $file" }
+          }
+
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" `
+            -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe is not in the Windows SDK' }
+
+          $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
+          try {
+            foreach ($file in @($exe, $msi)) {
+              & $signtool.FullName sign /f $pfx /p $env:WINDOWS_CERT_PASSWORD `
+                /fd sha256 /tr $env:WINDOWS_TIMESTAMP_URL /td sha256 $file
+              if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $file" }
+              # /pa is the policy Windows applies to an installer; without it
+              # signtool checks the stricter driver policy and misreports.
+              & $signtool.FullName verify /pa /v $file
+              if ($LASTEXITCODE -ne 0) { throw "signtool verify failed for $file" }
+            }
+          } finally {
+            Remove-Item -Force -ErrorAction SilentlyContinue $pfx
+          }
+
+          # An MSI has no PE header for this API to read, so the timestamp is
+          # asserted on the executable; signtool verified both files above.
+          $signature = Get-AuthenticodeSignature $exe
+          Write-Host "exe: $($signature.Status), signer $($signature.SignerCertificate.Subject)"
+          if ($signature.Status -ne 'Valid') {
+            throw "the exe signature is $($signature.Status)"
+          }
+          if (-not $signature.TimeStamperCertificate) {
+            throw 'the exe signature is not timestamped, so it expires with the certificate'
+          }
+          "SIGNED_DIST=$dist" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Attach the signed files to the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in Get-ChildItem -Path $env:SIGNED_DIST -File) {
+            gh release upload $env:TAG $file.FullName --clobber
+            if ($LASTEXITCODE -ne 0) { throw "upload failed for $($file.Name)" }
+          }
 
   macos:
     name: macOS app
@@ -185,7 +311,10 @@ jobs:
 
   checksums:
     name: Rebuild SHA256SUMS.txt
-    needs: [windows, macos]
+    needs: [windows, macos, sign-windows]
+    # Skipped signing is the normal state without a certificate, so the
+    # manifest is still rebuilt; a broken signature must not reach one.
+    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.macos.result == 'success' && (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
