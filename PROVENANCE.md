@@ -92,6 +92,11 @@ analysis document, C++ harness or Bloks memory file was read.
   platforms. Read only the public `signtool` and `notarytool` command
   documentation. No product code outside this repository was read.
 
+- 2026-11-07: Maintainer added the dependency advisory gate to CI
+  and recorded its accepted advisories. Read only the public
+  `cargo-audit` documentation and the RustSec/OSV advisory records
+  involved. No product code outside this repository was read.
+
 ## AI caveat
 
 Clean-room doctrine was built for people. Model weights are not auditable. A

@@ -1,0 +1,21 @@
+# Configuration for `cargo audit`, read from the project root.
+#
+# The `Dependency advisories` CI job runs the same command against this file,
+# so a developer sees exactly what the job sees. Ignore an advisory here only
+# with the reason it is accepted and with the change that would remove it.
+
+[advisories]
+# quick-xml 0.30: a quadratic duplicate-attribute check and an unbounded
+# namespace-declaration allocation, both CVSS 3.1 `A:H`.
+#
+# Fixed in quick-xml 0.41, which is out of reach here: this instance arrives
+# through zbus_xml 4.0.0, part of the zbus 4 D-Bus stack that egui 0.31's Linux
+# accessibility support pins (eframe -> egui-winit -> accesskit_winit ->
+# accesskit_unix -> atspi -> zbus_xml). zbus absorbed those crates in 6.0, so
+# the fix is a newer egui, not a lockfile bump. What reaches these parsers is
+# D-Bus introspection XML from the session bus, never a comic file, so the
+# exposure is a denial of service from a local accessibility peer.
+ignore = [
+    "RUSTSEC-2026-0194",
+    "RUSTSEC-2026-0195",
+]

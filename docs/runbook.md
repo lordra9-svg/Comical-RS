@@ -257,6 +257,27 @@ machine: launch from Explorer, confirm the renderer line in
 `%APPDATA%\comical\data\comical.log`, check DPI scaling across monitors, the
 icon, file associations, the fatal-error dialog and the MSI.
 
+## Dependency advisories
+
+`cargo audit` reads `.cargo/audit.toml` from the project root and runs in CI as
+the `Dependency advisories` job, on every push and again before the `Release`
+workflow builds anything. A newly published advisory fails that run, which is
+the point: it is the one failure that leaves the code, the tests and the
+artifacts looking perfectly fine.
+
+When it fails, upgrade the crate. Only when no upgrade exists, add the ID to
+`[advisories] ignore` in `.cargo/audit.toml`, with a comment naming the change
+that would remove it. Never pass `--ignore` on the command line: CI would not
+see it and a developer's run would disagree with the build.
+
+The two `quick-xml` entries there are the D-Bus XML parser inside egui's Linux
+accessibility stack. They are fixed only in quick-xml 0.41, which needs zbus 6
+and with it a newer egui; remove them when egui moves.
+
+Unmaintained crates are reported as warnings rather than failures. The project
+still migrated off `sevenz-rust` the moment it was flagged; a new `unmaintained`
+line in the audit output is worth a look even when the job stays green.
+
 ## Provenance and licensing
 
 - New code is MIT.
@@ -280,6 +301,8 @@ Before release, generate a full dependency license report with `cargo-about` or
 - [ ] `cargo test --workspace`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
 - [ ] Windows, macOS and Linux CI green
+- [ ] `cargo audit` passes; every entry in `.cargo/audit.toml` is still
+      justified and every unmaintained warning still has a home
 - [ ] Signing secrets present (`gh secret list`); the `Release` workflow's
       `Check signing credentials` job says which platforms will sign
 - [ ] `docs/windows-checklist.md` completed on a real Windows machine

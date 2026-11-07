@@ -17,6 +17,14 @@ All notable changes to Comical-RS are documented here. Format follows
   job fails and `SHA256SUMS.txt` is not rebuilt, so a broken signature cannot
   reach a published manifest. `docs/release-checklist.md` now lists every
   signing secret for both platforms.
+- A `Dependency advisories` job runs `cargo audit` against `Cargo.lock` on every
+  push and again in the `Release` workflow before anything is built or attached,
+  so an advisory published after a tag is cut fails the release instead of
+  shipping in it. Accepted advisories live in `.cargo/audit.toml` with their
+  reasons — the two `quick-xml` denial-of-service advisories in egui's Linux
+  accessibility stack, fixed only in a version that needs a newer egui — and
+  anything not listed there fails the build. Unmaintained and yanked crates are
+  reported as warnings rather than failures.
 
 ## [0.2.7] — 2026-11-07
 

@@ -48,6 +48,33 @@ jobs:
       - name: Run the gate
         run: cargo run -p xtask -- ci
 
+  # The one failure the gate cannot see: the code, the tests and the artifacts
+  # are all fine and the crate underneath is not. Auditing the lockfile on every
+  # change turns a newly published advisory into a red run, instead of something
+  # nobody looks at again until the next release is already tagged.
+  advisories:
+    name: Dependency advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # Pinned and prebuilt: `cargo install` spends three minutes compiling a
+      # tool that reads one lockfile, on every run. The version is pinned so a
+      # new release of the tool cannot change what the gate means.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit@0.22.2
+
+      # No --ignore flags: everything accepted is in .cargo/audit.toml with its
+      # reason, so the command here and the one a developer runs agree. Any
+      # advisory not listed there fails this job.
+      - name: Audit the lockfile
+        run: cargo audit
+
   # Packaging breaks in ways the gate cannot see: a WiX source wixl rejects, a
   # missing icon, an installer that lost its file associations. Build a real
   # release here and verify the artifacts themselves. Pull requests skip it,

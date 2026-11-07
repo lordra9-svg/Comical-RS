@@ -87,8 +87,31 @@ jobs:
             echo "macos signing: SKIP, MACOS_CERT_P12 is not set, the app stays unsigned"
           fi
 
+  # A tag is not a promise that the lockfile was clean: an advisory can be
+  # published the day after the commit. Nothing below builds or attaches an
+  # asset unless this passes on the tag being released.
+  advisories:
+    name: Dependency advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || inputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit@0.22.2
+
+      - name: Audit the lockfile
+        run: cargo audit
+
   windows:
     name: Windows exe and MSI
+    needs: [advisories]
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -222,6 +245,7 @@ jobs:
 
   macos:
     name: macOS app
+    needs: [advisories]
     # Pinned rather than `macos-latest`: the image behind the alias is retired
     # on a schedule, and a job that never gets a runner only shows up as a
     # cancellation fifteen minutes later. Both current images can build the

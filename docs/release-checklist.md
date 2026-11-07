@@ -8,6 +8,8 @@ this checklist covers everything that cannot be automated.
 ## Pre-release verification
 
 - [ ] `cargo run -p xtask -- verify target/release-dist/<version>` passes
+- [ ] The `Dependency advisories` CI job is green, or every advisory ignored in
+  `.cargo/audit.toml` is still justified
 - [ ] The `Release packaging` CI job is green: it builds the artifacts on a
   clean Ubuntu runner with `wixl` and mingw-w64, requires the MSI and runs the
   same `verify` command
