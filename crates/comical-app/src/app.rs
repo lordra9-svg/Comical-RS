@@ -1782,7 +1782,7 @@ mod tests {
 
     #[test]
     fn defaults_match_the_behavior_spec() {
-        let app = App::new();
+        let app = App::with_settings(Settings::default());
         assert_eq!(app.zoom().mode, ViewMode::TwoPage);
         assert_eq!(app.zoom().zoom, ZoomMode::Width);
         assert_eq!(app.zoom().custom_percent, 100);
