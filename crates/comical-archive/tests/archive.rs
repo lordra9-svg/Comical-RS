@@ -626,3 +626,29 @@ fn unsupported_extension_is_rejected() {
         ),
     }
 }
+
+/// Regression test for GHSA-qh76-45cr-8xrc (Zip-Slip): extracting an archive
+/// whose entry name escapes the destination must fail and write nothing
+/// outside the destination directory.
+#[test]
+fn sevenz_extraction_rejects_parent_directory_entries() {
+    let directory = TempDir::new().unwrap();
+    let path = directory.path().join("evil.7z");
+    let destination = directory.path().join("extracted");
+    write_7z(&path, &[FixtureEntry::new("../escape.txt", b"escaped")]).unwrap();
+
+    let result = sevenz_rust2::decompress_file(&path, &destination);
+
+    assert!(
+        result.is_err(),
+        "traversal entry should be rejected, got {result:?}"
+    );
+    assert!(
+        !directory.path().join("escape.txt").exists(),
+        "entry was written outside the destination directory"
+    );
+    assert!(
+        !destination.join("escape.txt").exists(),
+        "entry was written into the destination despite being unsafe"
+    );
+}
